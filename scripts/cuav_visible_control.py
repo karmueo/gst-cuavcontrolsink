@@ -154,7 +154,11 @@ def send_command(sock: socket.socket, target: Tuple[str, int], pt_focal_en: int)
     data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
     sock.sendto(data, target)
     awaiting_response = True
-    print(f"[发送] {json.dumps(msg, ensure_ascii=False)}")
+    action = "焦距增加" if pt_focal_en == 3 else "焦距减小"
+    print(f"\n[发送] {action} (pt_focal_en={pt_focal_en})")
+    for key, value in msg.items():
+        comment = EO_PARAMS_FIELD_NAMES.get(key, key)
+        print(f"  {key}: {value}  # {comment}")
 
 
 def parse_args() -> argparse.Namespace:
