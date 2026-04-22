@@ -168,6 +168,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--recv-ip", default=DEFAULT_RECV_GROUP, help="接收组播地址")
     parser.add_argument("--recv-port", type=int, default=DEFAULT_RECV_PORT, help="接收端口")
     parser.add_argument("--iface", default="eno1", help="网卡名称，用于接收组播")
+    parser.add_argument("--debug", action="store_true", help="开启调试模式，打印所有接收的 0x7201 报文")
     return parser.parse_args()
 
 
@@ -264,6 +265,7 @@ def main() -> int:
     print(f"接收 <- {args.recv_ip}:{args.recv_port} (iface: {args.iface}={iface_ip})")
     send_sock = create_send_socket(args.send_ip, args.send_port, iface_ip)
     recv_sock = create_recv_socket(args.recv_ip, args.recv_port, iface_ip)
+    debug_mode = args.debug
     old_terminal_settings = setup_terminal()
     print("Socket 初始化完成")
     print("按 ↑/↓ 调整焦距，按 Q 退出")
@@ -277,9 +279,12 @@ def main() -> int:
                 data, addr = recv_sock.recvfrom(65535)
                 recv_msg = json.loads(data.decode("utf-8"))
                 msg_id = int(recv_msg.get("msg_id", 0))
-                if msg_id == MSG_ID_EO_PARAMS and awaiting_response:
-                    print_recv(recv_msg, addr)
-                    awaiting_response = False
+                if msg_id == MSG_ID_EO_PARAMS:
+                    if awaiting_response:
+                        print_recv(recv_msg, addr)
+                        awaiting_response = False
+                    elif debug_mode:
+                        print(f"[调试] pt_focal={recv_msg.get('pt_focal')}  pt_focus={recv_msg.get('pt_focus')}")
             except socket.timeout:
                 pass
 
