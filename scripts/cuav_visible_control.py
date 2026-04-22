@@ -4,12 +4,17 @@ C-UAV 可见光控制测试工具
 通过键盘方向键控制可见光焦距
 """
 
+import os
+import sys
+
+# 禁用输出缓冲
+sys.stdout = os.fdopen(sys.stdout.fileno(), 'w', buffering=1)  # 行缓冲
+sys.stderr = os.fdopen(sys.stderr.fileno(), 'w', buffering=1)  # 行缓冲
+
 import argparse
 import json
 import socket
 import struct
-import sys
-import sys
 import termios
 import time
 import tty
@@ -162,7 +167,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def setup_terminal() -> List:
+def setup_terminal() -> list:
     """配置终端为原始模式，返回原始属性用于恢复"""
     fd = sys.stdin.fileno()
     old_settings = termios.tcgetattr(fd)
@@ -170,7 +175,7 @@ def setup_terminal() -> List:
     return old_settings
 
 
-def restore_terminal(old_settings: List) -> None:
+def restore_terminal(old_settings: list) -> None:
     """恢复终端设置"""
     fd = sys.stdin.fileno()
     termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
@@ -230,17 +235,17 @@ def create_recv_socket(group: str, port: int, iface_ip: str = "0.0.0.0") -> sock
     return sock
 
 
-def format_eo_params(msg: dict) -> str:
-    """格式化光电系统参数，一行一个字段+中文注释"""
-    lines = []
+def print_recv(msg: dict, addr: tuple) -> None:
+    """打印接收的报文，一行一个字段"""
+    print(f"[接收] {addr}")
     for key, value in msg.items():
         comment = EO_PARAMS_FIELD_NAMES.get(key, key)
-        lines.append(f"  {key}: {value}  # {comment}")
-    return "\n".join(lines)
+        print(f"  {key}: {value}  # {comment}")
 
 
 def main() -> int:
     global awaiting_response
+
     print("=== C-UAV 可见光控制测试工具 ===")
     args = parse_args()
     iface_ip = get_interface_ip(args.iface)
@@ -251,6 +256,7 @@ def main() -> int:
     old_terminal_settings = setup_terminal()
     print("Socket 初始化完成")
     print("按 ↑/↓ 调整焦距，按 Q 退出")
+
     send_addr = (args.send_ip, args.send_port)
 
     try:
@@ -261,12 +267,7 @@ def main() -> int:
                 recv_msg = json.loads(data.decode("utf-8"))
                 msg_id = int(recv_msg.get("msg_id", 0))
                 if msg_id == MSG_ID_EO_PARAMS and awaiting_response:
-                    sys.stdout.write(f"[接收] {addr}\n")
-                    sys.stdout.flush()
-                    for key, value in recv_msg.items():
-                        comment = EO_PARAMS_FIELD_NAMES.get(key, key)
-                        sys.stdout.write(f"  {key}: {value}  # {comment}\n")
-                        sys.stdout.flush()
+                    print_recv(recv_msg, addr)
                     awaiting_response = False
             except socket.timeout:
                 pass
