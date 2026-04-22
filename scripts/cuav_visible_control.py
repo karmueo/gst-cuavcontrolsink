@@ -173,6 +173,7 @@ def create_recv_socket(group: str, port: int, iface_ip: str = "0.0.0.0") -> sock
 
 
 def main() -> int:
+    global awaiting_response
     print("=== C-UAV 可见光控制测试工具 ===")
     args = parse_args()
     iface_ip = get_interface_ip(args.iface)
