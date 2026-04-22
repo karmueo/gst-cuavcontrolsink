@@ -21,8 +21,9 @@ DEFAULT_RECV_GROUP = "230.1.88.51"
 DEFAULT_RECV_PORT = 8013
 
 MSG_ID_VISIBLE_CONTROL = 0x7205  # 28989
+MSG_ID_EO_PARAMS = 0x7201  # 29185 - 光电系统参数
 
-msg_sn = 0
+last_pt_focal = None
 
 
 def get_current_time() -> dict:
@@ -183,11 +184,17 @@ def main() -> int:
 
     try:
         while True:
-            # 尝试接收反馈
+            # 尝试接收反馈（仅处理 0x7201 光电系统参数，且焦距变化时打印）
             try:
                 data, addr = recv_sock.recvfrom(65535)
                 recv_msg = json.loads(data.decode("utf-8"))
-                print(f"[接收] {addr} <- {json.dumps(recv_msg, ensure_ascii=False)}")
+                msg_id = int(recv_msg.get("msg_id", 0))
+                if msg_id == MSG_ID_EO_PARAMS:
+                    pt_focal = recv_msg.get("pt_focal")
+                    global last_pt_focal
+                    if pt_focal != last_pt_focal:
+                        last_pt_focal = pt_focal
+                        print(f"[接收] {addr} <- {json.dumps(recv_msg, ensure_ascii=False)}")
             except socket.timeout:
                 pass
 
