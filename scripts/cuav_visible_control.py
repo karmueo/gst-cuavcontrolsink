@@ -168,10 +168,17 @@ def parse_args() -> argparse.Namespace:
 
 
 def setup_terminal() -> list:
-    """配置终端为原始模式，返回原始属性用于恢复"""
+    """配置终端为原始模式（保留 OPOST 确保 \\n 正常换行）"""
     fd = sys.stdin.fileno()
     old_settings = termios.tcgetattr(fd)
-    tty.setraw(fd)
+    new_settings = termios.tcgetattr(fd)
+    # 输入：原始模式（禁用 ICANON, ECHO, ISIG 等）
+    new_settings[3] &= ~(termios.ICANON | termios.ECHO | termios.ECHOE
+                          | termios.ISIG | termios.IEXTEN)
+    # 输入：无最小读取字节数，无超时
+    new_settings[6][termios.VMIN] = 0
+    new_settings[6][termios.VTIME] = 0
+    termios.tcsetattr(fd, termios.TCSAFLUSH, new_settings)
     return old_settings
 
 
