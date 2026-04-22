@@ -148,6 +148,7 @@ def create_recv_socket(group: str, port: int) -> socket.socket:
 
 
 def main() -> int:
+    print("=== C-UAV 可见光控制测试工具 ===")
     args = parse_args()
     print(f"发送 -> {args.send_ip}:{args.send_port}")
     print(f"接收 <- {args.recv_ip}:{args.recv_port}")
