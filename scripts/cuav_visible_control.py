@@ -9,8 +9,10 @@ import json
 import socket
 import struct
 import sys
+import termios
 import time
-from typing import Tuple
+import tty
+from typing import Tuple, List
 
 # 默认组播地址
 DEFAULT_SEND_GROUP = "230.1.88.51"
@@ -97,6 +99,26 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def setup_terminal() -> List:
+    """配置终端为原始模式，返回原始属性用于恢复"""
+    fd = sys.stdin.fileno()
+    old_settings = termios.tcgetattr(fd)
+    tty.setraw(fd)
+    return old_settings
+
+
+def restore_terminal(old_settings: List) -> None:
+    """恢复终端设置"""
+    fd = sys.stdin.fileno()
+    termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+
+
+def read_key() -> str:
+    """读取单个按键，返回按键序列"""
+    fd = sys.stdin.fileno()
+    return sys.stdin.read(1)
+
+
 def create_send_socket(group: str, port: int) -> socket.socket:
     """创建发送socket，加入组播"""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -131,6 +153,7 @@ def main() -> int:
     print(f"接收 <- {args.recv_ip}:{args.recv_port}")
     send_sock = create_send_socket(args.send_ip, args.send_port)
     recv_sock = create_recv_socket(args.recv_ip, args.recv_port)
+    old_terminal_settings = setup_terminal()
     print("Socket 初始化完成")
     print("按 ↑/↓ 调整焦距，按 Q 退出")
     send_addr = (args.send_ip, args.send_port)
@@ -144,9 +167,26 @@ def main() -> int:
                 print(f"[接收] {addr} <- {json.dumps(recv_msg, ensure_ascii=False)}")
             except socket.timeout:
                 pass
+
+            # 检查键盘输入（非阻塞）
+            import select
+            if select.select([sys.stdin], [], [], 0)[0]:
+                key = read_key()
+                if key == 'q' or key == 'Q':
+                    print("\n收到退出指令")
+                    break
+                elif key == '\x1b':  # ESC 开始方向键序列
+                    key2 = read_key()
+                    key3 = read_key()
+                    if key2 == '[':
+                        if key3 == 'A':  # UP
+                            send_command(send_sock, send_addr, 3)
+                        elif key3 == 'B':  # DOWN
+                            send_command(send_sock, send_addr, 4)
     except KeyboardInterrupt:
         pass
     finally:
+        restore_terminal(old_terminal_settings)
         send_sock.close()
         recv_sock.close()
     return 0
