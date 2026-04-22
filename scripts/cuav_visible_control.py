@@ -96,6 +96,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--send-port", type=int, default=DEFAULT_SEND_PORT, help="发送目标端口")
     parser.add_argument("--recv-ip", default=DEFAULT_RECV_GROUP, help="接收组播地址")
     parser.add_argument("--recv-port", type=int, default=DEFAULT_RECV_PORT, help="接收端口")
+    parser.add_argument("--iface", default="eno1", help="网卡名称，用于接收组播")
     return parser.parse_args()
 
 
@@ -119,7 +120,7 @@ def read_key() -> str:
     return sys.stdin.read(1)
 
 
-def create_send_socket(group: str, port: int) -> socket.socket:
+def create_send_socket(group: str, port: int, iface_ip: str = "0.0.0.0") -> socket.socket:
     """创建发送socket，加入组播"""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -127,13 +128,33 @@ def create_send_socket(group: str, port: int) -> socket.socket:
         sock.bind((group, port))
     except OSError:
         sock.bind(("", port))
-    mreq = struct.pack("4s4s", socket.inet_aton(group), socket.inet_aton("0.0.0.0"))
+    mreq = struct.pack("4s4s", socket.inet_aton(group), socket.inet_aton(iface_ip))
     sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
     sock.settimeout(0.1)
     return sock
 
 
-def create_recv_socket(group: str, port: int) -> socket.socket:
+def get_interface_ip(iface_name: str) -> str:
+    """获取指定网卡的 IP 地址"""
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["ip", "-o", "-4", "addr", "show", iface_name],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 4:
+                ip_with_mask = parts[3]
+                return ip_with_mask.split("/")[0]
+    except Exception:
+        pass
+    return "0.0.0.0"
+
+
+def create_recv_socket(group: str, port: int, iface_ip: str = "0.0.0.0") -> socket.socket:
     """创建接收socket，加入组播"""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -141,7 +162,7 @@ def create_recv_socket(group: str, port: int) -> socket.socket:
         sock.bind((group, port))
     except OSError:
         sock.bind(("", port))
-    mreq = struct.pack("4s4s", socket.inet_aton(group), socket.inet_aton("0.0.0.0"))
+    mreq = struct.pack("4s4s", socket.inet_aton(group), socket.inet_aton(iface_ip))
     sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
     sock.settimeout(0.1)
     return sock
@@ -150,10 +171,11 @@ def create_recv_socket(group: str, port: int) -> socket.socket:
 def main() -> int:
     print("=== C-UAV 可见光控制测试工具 ===")
     args = parse_args()
+    iface_ip = get_interface_ip(args.iface)
     print(f"发送 -> {args.send_ip}:{args.send_port}")
-    print(f"接收 <- {args.recv_ip}:{args.recv_port}")
-    send_sock = create_send_socket(args.send_ip, args.send_port)
-    recv_sock = create_recv_socket(args.recv_ip, args.recv_port)
+    print(f"接收 <- {args.recv_ip}:{args.recv_port} (iface: {args.iface}={iface_ip})")
+    send_sock = create_send_socket(args.send_ip, args.send_port, iface_ip)
+    recv_sock = create_recv_socket(args.recv_ip, args.recv_port, iface_ip)
     old_terminal_settings = setup_terminal()
     print("Socket 初始化完成")
     print("按 ↑/↓ 调整焦距，按 Q 退出")
