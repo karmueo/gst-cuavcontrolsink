@@ -27,6 +27,63 @@ msg_sn = 0
 awaiting_response = False  # 是否等待焦距变化响应
 
 
+# 光电系统参数字段中文注释
+EO_PARAMS_FIELD_NAMES = {
+    "msg_id": "报文ID",
+    "msg_sn": "报文序号",
+    "msg_type": "报文类型",
+    "tx_sys_id": "发送方系统号",
+    "tx_dev_type": "发送方设备类型",
+    "tx_dev_id": "发送方设备编号",
+    "tx_subdev_id": "发送方分系统编号",
+    "rx_sys_id": "接收方系统号",
+    "rx_dev_type": "接收方设备类型",
+    "rx_dev_id": "接收方设备编号",
+    "rx_subdev_id": "接收方分系统编号",
+    "yr": "年",
+    "mo": "月",
+    "dy": "日",
+    "h": "时",
+    "min": "分",
+    "sec": "秒",
+    "msec": "毫秒",
+    "cont_type": "信息类型",
+    "cont_sum": "信息数量",
+    "sv_stat": "伺服状态",
+    "sv_err": "伺服错误代码",
+    "st_mode_h": "伺服水平模式",
+    "st_mode_v": "伺服垂直模式",
+    "st_loc_h": "伺服水平指向(度)",
+    "st_loc_v": "伺服垂直指向(度)",
+    "pt_stat": "可见光状态",
+    "pt_err": "可见光错误代码",
+    "pt_focal": "可见光焦距",
+    "pt_focus": "可见光聚焦",
+    "pt_fov_h": "可见光水平视场",
+    "pt_fov_v": "可见光垂直视场",
+    "ir_stat": "红外状态",
+    "ir_err": "红外错误代码",
+    "ir_focal": "红外焦距",
+    "ir_focus": "红外聚焦",
+    "ir_fov_h": "红外水平视场",
+    "ir_fov_v": "红外垂直视场",
+    "dm_stat": "测距状态",
+    "dm_err": "测距错误代码",
+    "dm_dev": "测距设备",
+    "trk_dev": "跟踪设备",
+    "trk_mod": "跟踪模式",
+    "det_trk": "检测跟踪",
+    "trk_stat": "目标状态",
+    "pt_zoom": "可见光自动变倍",
+    "ir_zoom": "红外自动变倍",
+    "trk_str": "跟踪开关",
+    "pt_focus_mode": "可见光聚焦模式",
+    "ir_focus_mode": "红外聚焦模式",
+    "ir_trk_link": "红外联动",
+    "pt_trk_link": "光电联动",
+}
+
+
 def get_current_time() -> dict:
     """获取当前时间戳字典"""
     now = time.localtime()
@@ -172,6 +229,15 @@ def create_recv_socket(group: str, port: int, iface_ip: str = "0.0.0.0") -> sock
     return sock
 
 
+def format_eo_params(msg: dict) -> str:
+    """格式化光电系统参数，一行一个字段+中文注释"""
+    lines = []
+    for key, value in msg.items():
+        comment = EO_PARAMS_FIELD_NAMES.get(key, key)
+        lines.append(f"  {key}: {value}  # {comment}")
+    return "\n".join(lines)
+
+
 def main() -> int:
     global awaiting_response
     print("=== C-UAV 可见光控制测试工具 ===")
@@ -194,7 +260,8 @@ def main() -> int:
                 recv_msg = json.loads(data.decode("utf-8"))
                 msg_id = int(recv_msg.get("msg_id", 0))
                 if msg_id == MSG_ID_EO_PARAMS and awaiting_response:
-                    print(f"[接收] {addr} <- {json.dumps(recv_msg, ensure_ascii=False)}")
+                    print(f"[接收] {addr}")
+                    print(format_eo_params(recv_msg))
                     awaiting_response = False
             except socket.timeout:
                 pass
