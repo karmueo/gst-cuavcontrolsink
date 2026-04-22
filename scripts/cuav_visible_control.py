@@ -9,6 +9,7 @@ import json
 import socket
 import struct
 import sys
+import sys
 import termios
 import time
 import tty
@@ -260,10 +261,12 @@ def main() -> int:
                 recv_msg = json.loads(data.decode("utf-8"))
                 msg_id = int(recv_msg.get("msg_id", 0))
                 if msg_id == MSG_ID_EO_PARAMS and awaiting_response:
-                    print(f"[接收] {addr}", flush=True)
+                    sys.stdout.write(f"[接收] {addr}\n")
+                    sys.stdout.flush()
                     for key, value in recv_msg.items():
                         comment = EO_PARAMS_FIELD_NAMES.get(key, key)
-                        print(f"  {key}: {value}  # {comment}", flush=True)
+                        sys.stdout.write(f"  {key}: {value}  # {comment}\n")
+                        sys.stdout.flush()
                     awaiting_response = False
             except socket.timeout:
                 pass
