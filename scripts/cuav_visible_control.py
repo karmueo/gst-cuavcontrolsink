@@ -23,7 +23,8 @@ DEFAULT_RECV_PORT = 8013
 MSG_ID_VISIBLE_CONTROL = 0x7205  # 28989
 MSG_ID_EO_PARAMS = 0x7201  # 29185 - 光电系统参数
 
-last_pt_focal = None
+msg_sn = 0
+awaiting_response = False  # 是否等待焦距变化响应
 
 
 def get_current_time() -> dict:
@@ -85,9 +86,11 @@ def build_visible_control_msg(pt_focal_en: int) -> dict:
 
 def send_command(sock: socket.socket, target: Tuple[str, int], pt_focal_en: int) -> None:
     """发送控制命令"""
+    global awaiting_response
     msg = build_visible_control_msg(pt_focal_en)
     data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
     sock.sendto(data, target)
+    awaiting_response = True
     print(f"[发送] {json.dumps(msg, ensure_ascii=False)}")
 
 
@@ -184,17 +187,14 @@ def main() -> int:
 
     try:
         while True:
-            # 尝试接收反馈（仅处理 0x7201 光电系统参数，且焦距变化时打印）
+            # 尝试接收反馈（仅在发送命令后等待响应时打印）
             try:
                 data, addr = recv_sock.recvfrom(65535)
                 recv_msg = json.loads(data.decode("utf-8"))
                 msg_id = int(recv_msg.get("msg_id", 0))
-                if msg_id == MSG_ID_EO_PARAMS:
-                    pt_focal = recv_msg.get("pt_focal")
-                    global last_pt_focal
-                    if pt_focal != last_pt_focal:
-                        last_pt_focal = pt_focal
-                        print(f"[接收] {addr} <- {json.dumps(recv_msg, ensure_ascii=False)}")
+                if msg_id == MSG_ID_EO_PARAMS and awaiting_response:
+                    print(f"[接收] {addr} <- {json.dumps(recv_msg, ensure_ascii=False)}")
+                    awaiting_response = False
             except socket.timeout:
                 pass
 
