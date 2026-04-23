@@ -26,7 +26,7 @@ DEFAULT_SEND_PORT = 8003
 DEFAULT_RECV_GROUP = "230.1.88.51"
 DEFAULT_RECV_PORT = 8013
 
-MSG_ID_VISIBLE_CONTROL = 0x7205  # 28989
+MSG_ID_VISIBLE_CONTROL = 0x7205  # 29189
 MSG_ID_EO_PARAMS = 0x7201  # 29185 - 光电系统参数
 
 msg_sn = 0
@@ -55,6 +55,8 @@ EO_PARAMS_FIELD_NAMES = {
     "msec": "毫秒",
     "cont_type": "信息类型",
     "cont_sum": "信息数量",
+    "cmd_id": "指令ID",
+    "cmd_coef1": "指令系数1",
     "sv_stat": "伺服状态",
     "sv_err": "伺服错误代码",
     "st_mode_h": "伺服水平模式",
@@ -114,48 +116,50 @@ def build_visible_control_msg(pt_focal_en: int) -> dict:
         "msg_id": MSG_ID_VISIBLE_CONTROL,
         "msg_sn": msg_sn,
         "msg_type": 0,
-        "tx_sys_id": 5,
-        "tx_dev_type": 5,
-        "tx_dev_id": 1,
-        "tx_subdev_id": 999,
-        "rx_sys_id": 999,
-        "rx_dev_type": 999,
-        "rx_dev_id": 999,
-        "rx_subdev_id": 999,
+        "tx_sys_id": 0,
+        "tx_dev_type": 0,
+        "tx_dev_id": 0,
+        "tx_subdev_id": 0,
+        "rx_sys_id": 0,
+        "rx_dev_type": 1,
+        "rx_dev_id": 1,
+        "rx_subdev_id": 0,
         **time_fields,
         "cont_type": 0,
         "cont_sum": 1,
+        "cmd_id": 1,
+        "cmd_coef1": 3,
         "pt_dev_en": 1,
         "pt_ctrl_en": 1,
         "pt_fov_en": 0,
         "pt_fov_h": 0,
         "pt_fov_v": 0,
         "pt_focal_en": pt_focal_en,
-        "pt_focal": 0,
+        "pt_focal": 8,
         "pt_focus_en": 0,
-        "pt_focus": 0,
+        "pt_focus": 100,
         "pt_speed_en": 0,
         "pt_focus_speed": 0,
         "pt_bri_en": 0,
         "pt_bri_ctrs": 0,
         "pt_ctrs_en": 0,
         "pt_ctrs": 0,
-        "pt_ofr_en": 0,
+        "pt_ofr_en": 2,
         "pt_ofr": 0,
-        "pt_focus_mode": 0,
+        "pt_focus_mode": 2,
         "pt_zoom": 0,
     }
 
 
 def send_command(sock: socket.socket, target: Tuple[str, int], pt_focal_en: int) -> None:
-    """发送控制命令"""
+    """发送可见光控制命令"""
     global awaiting_response
     msg = build_visible_control_msg(pt_focal_en)
     data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
     sock.sendto(data, target)
     awaiting_response = True
-    action = "焦距增加" if pt_focal_en == 3 else "焦距减小"
-    print(f"\n[发送] {action} (pt_focal_en={pt_focal_en})")
+    labels = {3: "焦距增加", 4: "焦距减小", 0: "焦距停止"}
+    print(f"\n[发送] {labels.get(pt_focal_en, '?')} (pt_focal_en={pt_focal_en})")
     for key, value in msg.items():
         comment = EO_PARAMS_FIELD_NAMES.get(key, key)
         print(f"  {key}: {value}  # {comment}")
@@ -204,11 +208,14 @@ def create_send_socket(group: str, port: int, iface_ip: str = "0.0.0.0") -> sock
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        sock.bind((group, port))
-    except OSError:
         sock.bind(("", port))
-    mreq = struct.pack("4s4s", socket.inet_aton(group), socket.inet_aton(iface_ip))
-    sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+    except OSError:
+        sock.bind(("", 0))
+    # 发送端必须显式指定组播出口网卡，否则内核可能从默认路由发出，导致抓包接口不匹配。
+    if iface_ip and iface_ip != "0.0.0.0":
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(iface_ip))
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
     sock.settimeout(0.1)
     return sock
 
@@ -268,13 +275,13 @@ def main() -> int:
     debug_mode = args.debug
     old_terminal_settings = setup_terminal()
     print("Socket 初始化完成")
-    print("按 ↑/↓ 调整焦距，按 Q 退出")
+    print("按 ↑ 增加焦距，按 ↓ 减小焦距，按 空格 停止，按 Q 退出")
 
     send_addr = (args.send_ip, args.send_port)
 
     try:
         while True:
-            # 尝试接收反馈（仅在发送命令后等待响应时打印）
+            # 尝试接收反馈
             try:
                 data, addr = recv_sock.recvfrom(65535)
                 recv_msg = json.loads(data.decode("utf-8"))
@@ -295,13 +302,15 @@ def main() -> int:
                 if key == 'q' or key == 'Q':
                     print("\n收到退出指令")
                     break
+                elif key == ' ':  # 空格 → 停止
+                    send_command(send_sock, send_addr, 0)
                 elif key == '\x1b':  # ESC 开始方向键序列
                     key2 = read_key()
-                    key3 = read_key()
                     if key2 == '[':
-                        if key3 == 'A':  # UP
+                        key3 = read_key()
+                        if key3 == 'A':  # UP → 增加焦距
                             send_command(send_sock, send_addr, 3)
-                        elif key3 == 'B':  # DOWN
+                        elif key3 == 'B':  # DOWN → 减小焦距
                             send_command(send_sock, send_addr, 4)
     except KeyboardInterrupt:
         pass
