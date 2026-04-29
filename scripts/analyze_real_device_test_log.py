@@ -85,7 +85,7 @@ def main() -> int:
 
     print("真实设备单项控制测试结果")
     print("=" * 32)
-    for item in ("servo_h", "servo_v", "visible_focal", "infrared_focal"):
+    for item in ("servo_h", "servo_v", "visible_focal"):
         summary = summaries.get(item)
         if not summary:
             print(f"- {item}: 缺少汇总日志")

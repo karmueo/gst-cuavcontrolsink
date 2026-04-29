@@ -13,7 +13,6 @@ REAL_PORT="${REAL_PORT:-8003}"
 REAL_IFACE="${REAL_IFACE:-eno1}"
 REAL_TEST_ITEM="${REAL_TEST_ITEM:-visible_focal}"
 VISIBLE_CONTROL_ENABLE="${VISIBLE_CONTROL_ENABLE:-1}"
-INFRARED_CONTROL_ENABLE="${INFRARED_CONTROL_ENABLE:-0}"
 SERVO_DEV_ID="${SERVO_DEV_ID:-2}"
 GENERATE_ONLY="${GENERATE_ONLY:-0}"
 
@@ -30,7 +29,7 @@ fi
 echo "[RISK] 将使用真实设备测试配置驱动 ${REAL_GROUP}:${REAL_PORT}，可能真实转动云台并改变焦距。"
 echo "[ROLLBACK] 停止进程，删除临时配置 ${TMP_CONFIG}，并恢复测试组播或关闭 sink type=8。"
 
-python3 - "${BASE_CONFIG}" "${TMP_CONFIG}" "${REAL_GROUP}" "${REAL_PORT}" "${REAL_IFACE}" "${REAL_TEST_ITEM}" "${VISIBLE_CONTROL_ENABLE}" "${INFRARED_CONTROL_ENABLE}" "${SERVO_DEV_ID}" <<'PY'
+python3 - "${BASE_CONFIG}" "${TMP_CONFIG}" "${REAL_GROUP}" "${REAL_PORT}" "${REAL_IFACE}" "${REAL_TEST_ITEM}" "${VISIBLE_CONTROL_ENABLE}" "${SERVO_DEV_ID}" <<'PY'
 import pathlib
 import re
 import sys
@@ -42,8 +41,7 @@ real_port = sys.argv[4]
 real_iface = sys.argv[5]
 real_test_item = sys.argv[6]
 visible_control_enable = sys.argv[7]
-infrared_control_enable = sys.argv[8]
-servo_dev_id = sys.argv[9]
+servo_dev_id = sys.argv[8]
 
 def is_new_group(line: str) -> bool:
     return re.match(r"^[A-Za-z0-9_-]+:\s*$", line) is not None
@@ -60,12 +58,10 @@ replacements = {
     "port": real_port,
     "interface": real_iface,
     "visible-light-control-enable": visible_control_enable,
-    "infrared-control-enable": infrared_control_enable,
     "servo-dev-id": servo_dev_id,
     "real-device-test-enable": "1",
-    "real-device-test-zoom-only-enable": "1" if real_test_item in {"visible_focal", "infrared_focal"} else "0",
+    "real-device-test-zoom-only-enable": "1" if real_test_item == "visible_focal" else "0",
     "real-device-test-item": real_test_item,
-    "simulate-target-enable": "1",
     "auto-track-enable": "1",
     "debug": "1",
 }
@@ -137,7 +133,7 @@ if cuav_config_path is not None:
 PY
 
 echo "[INFO] 临时配置已生成: ${TMP_CONFIG}"
-echo "[INFO] 真实设备目标: ${REAL_GROUP}:${REAL_PORT} iface=${REAL_IFACE} item=${REAL_TEST_ITEM} visible=${VISIBLE_CONTROL_ENABLE} infrared=${INFRARED_CONTROL_ENABLE} servo-dev-id=${SERVO_DEV_ID}"
+echo "[INFO] 真实设备目标: ${REAL_GROUP}:${REAL_PORT} iface=${REAL_IFACE} item=${REAL_TEST_ITEM} visible=${VISIBLE_CONTROL_ENABLE} servo-dev-id=${SERVO_DEV_ID}"
 echo "[INFO] 日志输出: ${OUTPUT_LOG}"
 
 if [[ -d "${REPO_ROOT}/build-cuavcontrolsink" ]]; then

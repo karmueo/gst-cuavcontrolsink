@@ -20,16 +20,13 @@ GST_DEBUG_CATEGORY_STATIC(gst_cuav_control_sink_debug);
 #define DEFAULT_MSG_TYPE_CTRL 0
 #define DEFAULT_CONT_TYPE_SINGLE 0
 #define DEFAULT_CONT_SUM_SINGLE 1
-#define CUAV_MSG_ID_CMD 0x7101
 #define CUAV_MSG_ID_EO_SERVO 0x7204
 #define CUAV_MSG_ID_EO_PT 0x7205
-#define CUAV_MSG_ID_IR 0x7206
 
 enum
 {
     SIGNAL_SEND_SERVO_CONTROL,
     SIGNAL_SEND_VISIBLE_LIGHT_CONTROL,
-    SIGNAL_SEND_INFRARED_CONTROL,
     SIGNAL_UPDATE_EO_SYSTEM_STATE,
     LAST_SIGNAL
 };
@@ -43,7 +40,6 @@ enum
     PROP_PORT,
     PROP_IFACE,
     PROP_TTL,
-    PROP_COMPAT_CMD_WRAPPER,
     PROP_DEBUG,
     PROP_PRINT_UPSTREAM_STATE,
     PROP_TX_SYS_ID,
@@ -71,8 +67,6 @@ static gboolean gst_cuav_control_sink_send_servo_control(GstCuavControlSink *sel
                                                          const GstStructure *payload);
 static gboolean gst_cuav_control_sink_send_visible_light_control(GstCuavControlSink *self,
                                                                  const GstStructure *payload);
-static gboolean gst_cuav_control_sink_send_infrared_control(GstCuavControlSink *self,
-                                                            const GstStructure *payload);
 static gboolean gst_cuav_control_sink_update_eo_system_state(GstCuavControlSink *self,
                                                              const GstStructure *payload);
 
@@ -145,9 +139,6 @@ gst_cuav_fill_common_fields(GstCuavControlSink *self,
     localtime_r(&tv.tv_sec, &tm_info);
 
     msg_sn = ++self->msg_sn;
-    if (self->compat_cmd_wrapper)
-        msg_id = CUAV_MSG_ID_CMD;
-
     json_builder_set_member_name(builder, "msg_id");
     json_builder_add_int_value(builder, msg_id);
     json_builder_set_member_name(builder, "msg_sn");
@@ -366,13 +357,6 @@ gst_cuav_control_sink_send_servo_control(GstCuavControlSink *self,
     builder = json_builder_new();
     json_builder_begin_object(builder);
     gst_cuav_fill_common_fields(self, builder, CUAV_MSG_ID_EO_SERVO);
-    if (self->compat_cmd_wrapper)
-    {
-        json_builder_set_member_name(builder, "cmd_id");
-        json_builder_add_int_value(builder, CUAV_MSG_ID_EO_SERVO);
-        json_builder_set_member_name(builder, "cmd_coef1");
-        json_builder_add_int_value(builder, 0);
-    }
     json_builder_set_member_name(builder, "dev_id");
     json_builder_add_int_value(builder, dev_id);
     json_builder_set_member_name(builder, "dev_en");
@@ -468,13 +452,6 @@ gst_cuav_control_sink_send_visible_light_control(GstCuavControlSink *self,
     builder = json_builder_new();
     json_builder_begin_object(builder);
     gst_cuav_fill_common_fields(self, builder, CUAV_MSG_ID_EO_PT);
-    if (self->compat_cmd_wrapper)
-    {
-        json_builder_set_member_name(builder, "cmd_id");
-        json_builder_add_int_value(builder, CUAV_MSG_ID_EO_PT);
-        json_builder_set_member_name(builder, "cmd_coef1");
-        json_builder_add_int_value(builder, 0);
-    }
     json_builder_set_member_name(builder, "pt_dev_en");
     json_builder_add_int_value(builder, pt_dev_en);
     json_builder_set_member_name(builder, "pt_ctrl_en");
@@ -525,106 +502,6 @@ gst_cuav_control_sink_send_visible_light_control(GstCuavControlSink *self,
 }
 
 static gboolean
-gst_cuav_control_sink_send_infrared_control(GstCuavControlSink *self,
-                                            const GstStructure *payload)
-{
-    JsonBuilder *builder = NULL;
-    gchar *json_data = NULL;
-    gboolean result = FALSE;
-    gint ir_dev_en = 1;
-    gint ir_ctrl_en = 1;
-    gint ir_fov_en = 0;
-    gdouble ir_fov_h = 0.0;
-    gdouble ir_fov_v = 0.0;
-    gint ir_focal_en = 1;
-    gdouble ir_focal = 900.0;
-    gint ir_focus_en = 0;
-    gint ir_focus = 5;
-    gint ir_speed_en = 0;
-    gint ir_focus_speed = 0;
-    gint ir_bri_en = 0;
-    gint ir_bri_ctrs = 0;
-    gint ir_ctrs_en = 0;
-    gint ir_ctrs = 0;
-    gint ir_focus_mode = 0;
-    gint ir_zoom = 0;
-
-    g_mutex_lock(&self->lock);
-
-    ir_dev_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-dev-en", ir_dev_en), 0, 1);
-    ir_ctrl_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-ctrl-en", ir_ctrl_en), 0, 1);
-    ir_fov_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-fov-en", ir_fov_en), 0, 2);
-    ir_fov_h = gst_cuav_get_double(payload, "ir-fov-h", ir_fov_h);
-    ir_fov_v = gst_cuav_get_double(payload, "ir-fov-v", ir_fov_v);
-    ir_focal_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-focal-en", ir_focal_en), 0, 4);
-    ir_focal = gst_cuav_get_double(payload, "ir-focal", ir_focal);
-    ir_focus_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-focus-en", ir_focus_en), 0, 4);
-    ir_focus = gst_cuav_get_int(payload, "ir-focus", ir_focus);
-    ir_speed_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-speed-en", ir_speed_en), 0, 4);
-    ir_focus_speed = gst_cuav_get_int(payload, "ir-focus-speed", ir_focus_speed);
-    ir_bri_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-bri-en", ir_bri_en), 0, 1);
-    ir_bri_ctrs = gst_cuav_get_int(payload, "ir-bri-ctrs", ir_bri_ctrs);
-    ir_ctrs_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-ctrs-en", ir_ctrs_en), 0, 1);
-    ir_ctrs = gst_cuav_get_int(payload, "ir-ctrs", ir_ctrs);
-    ir_focus_mode = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-focus-mode", ir_focus_mode), 0, 2);
-    ir_zoom = gst_cuav_clamp_int(gst_cuav_get_int(payload, "ir-zoom", ir_zoom), 0, 2);
-
-    builder = json_builder_new();
-    json_builder_begin_object(builder);
-    gst_cuav_fill_common_fields(self, builder, CUAV_MSG_ID_IR);
-    if (self->compat_cmd_wrapper)
-    {
-        json_builder_set_member_name(builder, "cmd_id");
-        json_builder_add_int_value(builder, CUAV_MSG_ID_IR);
-        json_builder_set_member_name(builder, "cmd_coef1");
-        json_builder_add_int_value(builder, 0);
-    }
-    json_builder_set_member_name(builder, "ir_dev_en");
-    json_builder_add_int_value(builder, ir_dev_en);
-    json_builder_set_member_name(builder, "ir_ctrl_en");
-    json_builder_add_int_value(builder, ir_ctrl_en);
-    json_builder_set_member_name(builder, "ir_fov_en");
-    json_builder_add_int_value(builder, ir_fov_en);
-    json_builder_set_member_name(builder, "ir_fov_h");
-    json_builder_add_double_value(builder, ir_fov_h);
-    json_builder_set_member_name(builder, "ir_fov_v");
-    json_builder_add_double_value(builder, ir_fov_v);
-    json_builder_set_member_name(builder, "ir_focal_en");
-    json_builder_add_int_value(builder, ir_focal_en);
-    json_builder_set_member_name(builder, "ir_focal");
-    json_builder_add_double_value(builder, ir_focal);
-    json_builder_set_member_name(builder, "ir_focus_en");
-    json_builder_add_int_value(builder, ir_focus_en);
-    json_builder_set_member_name(builder, "ir_focus");
-    json_builder_add_int_value(builder, ir_focus);
-    json_builder_set_member_name(builder, "ir_speed_en");
-    json_builder_add_int_value(builder, ir_speed_en);
-    json_builder_set_member_name(builder, "ir_focus_speed");
-    json_builder_add_int_value(builder, ir_focus_speed);
-    json_builder_set_member_name(builder, "ir_bri_en");
-    json_builder_add_int_value(builder, ir_bri_en);
-    json_builder_set_member_name(builder, "ir_bri_ctrs");
-    json_builder_add_int_value(builder, ir_bri_ctrs);
-    json_builder_set_member_name(builder, "ir_ctrs_en");
-    json_builder_add_int_value(builder, ir_ctrs_en);
-    json_builder_set_member_name(builder, "ir_ctrs");
-    json_builder_add_int_value(builder, ir_ctrs);
-    json_builder_set_member_name(builder, "ir_focus_mode");
-    json_builder_add_int_value(builder, ir_focus_mode);
-    json_builder_set_member_name(builder, "ir_zoom");
-    json_builder_add_int_value(builder, ir_zoom);
-    json_builder_end_object(builder);
-
-    json_data = gst_cuav_generate_json(builder);
-    result = gst_cuav_control_sink_send_payload(self, CUAV_MSG_ID_IR, json_data);
-
-    g_free(json_data);
-    g_object_unref(builder);
-    g_mutex_unlock(&self->lock);
-    return result;
-}
-
-static gboolean
 gst_cuav_control_sink_update_eo_system_state(GstCuavControlSink *self,
                                              const GstStructure *payload)
 {
@@ -639,8 +516,6 @@ gst_cuav_control_sink_update_eo_system_state(GstCuavControlSink *self,
     self->eo_st_loc_v = gst_cuav_get_double(payload, "st-loc-v", 0.0);
     self->eo_pt_focal = gst_cuav_get_double(payload, "pt-focal", 0.0);
     self->eo_pt_focus = (guint)gst_cuav_get_int(payload, "pt-focus", 0);
-    self->eo_ir_focal = gst_cuav_get_double(payload, "ir-focal", 0.0);
-    self->eo_ir_focus = (guint)gst_cuav_get_int(payload, "ir-focus", 0);
     self->eo_sv_stat = (guint)gst_cuav_get_int(payload, "sv-stat", 0);
     self->eo_trk_dev = (guint)gst_cuav_get_int(payload, "trk-dev", 0);
     self->eo_trk_stat = (guint)gst_cuav_get_int(payload, "trk-stat", 0);
@@ -648,10 +523,10 @@ gst_cuav_control_sink_update_eo_system_state(GstCuavControlSink *self,
 
     if (self->print_upstream_state)
     {
-        g_print("[cuav][control][state] st_loc_h=%.2f st_loc_v=%.2f pt_focal=%.1f pt_focus=%u ir_focal=%.1f ir_focus=%u sv_stat=%u trk_dev=%u trk_stat=%u\n",
+        g_print("[cuav][control][state] st_loc_h=%.2f st_loc_v=%.2f pt_focal=%.1f pt_focus=%u sv_stat=%u trk_dev=%u trk_stat=%u\n",
                 self->eo_st_loc_h, self->eo_st_loc_v, self->eo_pt_focal,
-                self->eo_pt_focus, self->eo_ir_focal, self->eo_ir_focus,
-                self->eo_sv_stat, self->eo_trk_dev, self->eo_trk_stat);
+                self->eo_pt_focus, self->eo_sv_stat, self->eo_trk_dev,
+                self->eo_trk_stat);
     }
 
     return TRUE;
@@ -670,8 +545,6 @@ gst_cuav_control_sink_class_init(GstCuavControlSinkClass *klass)
     klass->send_servo_control = gst_cuav_control_sink_send_servo_control;
     klass->send_visible_light_control =
         gst_cuav_control_sink_send_visible_light_control;
-    klass->send_infrared_control =
-        gst_cuav_control_sink_send_infrared_control;
     klass->update_eo_system_state =
         gst_cuav_control_sink_update_eo_system_state;
 
@@ -701,11 +574,6 @@ gst_cuav_control_sink_class_init(GstCuavControlSinkClass *klass)
         gobject_class, PROP_TTL,
         g_param_spec_uint("ttl", "TTL", "Multicast TTL", 1, 255, 1,
                           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
-    g_object_class_install_property(
-        gobject_class, PROP_COMPAT_CMD_WRAPPER,
-        g_param_spec_boolean("compat-cmd-wrapper", "Compat Wrapper",
-                             "Use 0x7101 + cmd_id wrapper", FALSE,
-                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
     g_object_class_install_property(
         gobject_class, PROP_DEBUG,
         g_param_spec_boolean("debug", "Debug", "Enable debug payload logs",
@@ -764,14 +632,6 @@ gst_cuav_control_sink_class_init(GstCuavControlSinkClass *klass)
                      NULL, NULL, g_cclosure_marshal_generic,
                      G_TYPE_BOOLEAN, 1, GST_TYPE_STRUCTURE);
 
-    gst_cuav_control_sink_signals[SIGNAL_SEND_INFRARED_CONTROL] =
-        g_signal_new("send-infrared-control",
-                     G_TYPE_FROM_CLASS(klass),
-                     G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
-                     G_STRUCT_OFFSET(GstCuavControlSinkClass, send_infrared_control),
-                     NULL, NULL, g_cclosure_marshal_generic,
-                     G_TYPE_BOOLEAN, 1, GST_TYPE_STRUCTURE);
-
     gst_cuav_control_sink_signals[SIGNAL_UPDATE_EO_SYSTEM_STATE] =
         g_signal_new("update-eo-system-state",
                      G_TYPE_FROM_CLASS(klass),
@@ -788,7 +648,6 @@ gst_cuav_control_sink_init(GstCuavControlSink *self)
     self->port = DEFAULT_TEST_MULTICAST_PORT;
     self->iface = NULL;
     self->ttl = 1;
-    self->compat_cmd_wrapper = FALSE;
     self->debug = FALSE;
     self->print_upstream_state = FALSE;
     self->tx_sys_id = 999;
@@ -805,8 +664,6 @@ gst_cuav_control_sink_init(GstCuavControlSink *self)
     self->eo_st_loc_v = 0.0;
     self->eo_pt_focal = 0.0;
     self->eo_pt_focus = 0;
-    self->eo_ir_focal = 0.0;
-    self->eo_ir_focus = 0;
     self->eo_sv_stat = 0;
     self->eo_trk_dev = 0;
     self->eo_trk_stat = 0;
@@ -856,9 +713,6 @@ gst_cuav_control_sink_set_property(GObject *object,
         break;
     case PROP_TTL:
         self->ttl = g_value_get_uint(value);
-        break;
-    case PROP_COMPAT_CMD_WRAPPER:
-        self->compat_cmd_wrapper = g_value_get_boolean(value);
         break;
     case PROP_DEBUG:
         self->debug = g_value_get_boolean(value);
@@ -917,9 +771,6 @@ gst_cuav_control_sink_get_property(GObject *object,
         break;
     case PROP_TTL:
         g_value_set_uint(value, self->ttl);
-        break;
-    case PROP_COMPAT_CMD_WRAPPER:
-        g_value_set_boolean(value, self->compat_cmd_wrapper);
         break;
     case PROP_DEBUG:
         g_value_set_boolean(value, self->debug);

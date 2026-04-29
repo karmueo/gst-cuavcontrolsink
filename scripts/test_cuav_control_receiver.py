@@ -20,7 +20,6 @@ DEFAULT_PORT = 18003
 MSG_ID_CMD = 0x7101
 MSG_ID_EO_SERVO = 0x7204
 MSG_ID_EO_PT = 0x7205
-MSG_ID_IR = 0x7206
 
 
 def parse_args() -> argparse.Namespace:
@@ -137,8 +136,6 @@ def validate_message(message: Dict[str, Any]) -> Tuple[bool, str]:
         required = ("dev_id", "ctrl_en", "mode_h", "mode_v", "loc_h", "loc_v")
     elif logical_msg_id == MSG_ID_EO_PT:
         required = ("pt_dev_en", "pt_ctrl_en", "pt_focal", "pt_focus")
-    elif logical_msg_id == MSG_ID_IR:
-        required = ("ir_dev_en", "ir_ctrl_en", "ir_focal", "ir_focus")
     else:
         return False, f"未知控制报文: msg_id=0x{int(message.get('msg_id', -1)):04X}"
 
@@ -224,29 +221,6 @@ def parse_visible_light_control(message: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def parse_infrared_control(message: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "类型": "红外控制",
-        "设备上电": message.get("ir_dev_en"),
-        "控制使能": message.get("ir_ctrl_en"),
-        "视场角使能": message.get("ir_fov_en"),
-        "水平视场角": message.get("ir_fov_h"),
-        "垂直视场角": message.get("ir_fov_v"),
-        "焦距使能": message.get("ir_focal_en"),
-        "焦距": message.get("ir_focal"),
-        "聚焦使能": message.get("ir_focus_en"),
-        "聚焦值": message.get("ir_focus"),
-        "聚焦速度使能": message.get("ir_speed_en"),
-        "聚焦速度": message.get("ir_focus_speed"),
-        "亮度使能": message.get("ir_bri_en"),
-        "亮度值": message.get("ir_bri_ctrs"),
-        "对比度使能": message.get("ir_ctrs_en"),
-        "对比度值": message.get("ir_ctrs"),
-        "聚焦模式": message.get("ir_focus_mode"),
-        "自动变倍": message.get("ir_zoom"),
-    }
-
-
 def parse_message(message: Dict[str, Any]) -> Dict[str, Any]:
     logical_msg_id = resolve_logical_msg_id(message)
     parsed: Dict[str, Any] = {
@@ -257,8 +231,6 @@ def parse_message(message: Dict[str, Any]) -> Dict[str, Any]:
         parsed["业务内容"] = parse_servo_control(message)
     elif logical_msg_id == MSG_ID_EO_PT:
         parsed["业务内容"] = parse_visible_light_control(message)
-    elif logical_msg_id == MSG_ID_IR:
-        parsed["业务内容"] = parse_infrared_control(message)
     else:
         parsed["业务内容"] = {"类型": "未知", "logical_msg_id": logical_msg_id}
 
