@@ -106,6 +106,30 @@ gst_cuav_get_double(const GstStructure *payload, const gchar *field, gdouble def
 }
 
 static gint
+gst_cuav_get_number_as_int(const GstStructure *payload, const gchar *field, gint default_value)
+{
+    const GValue *value = NULL;
+
+    if (!payload)
+        return default_value;
+
+    value = gst_structure_get_value(payload, field);
+    if (!value)
+        return default_value;
+
+    if (G_VALUE_HOLDS_INT(value))
+        return g_value_get_int(value);
+    if (G_VALUE_HOLDS_UINT(value))
+        return (gint)g_value_get_uint(value);
+    if (G_VALUE_HOLDS_DOUBLE(value))
+        return (gint)(g_value_get_double(value) + 0.5);
+    if (G_VALUE_HOLDS_FLOAT(value))
+        return (gint)(g_value_get_float(value) + 0.5f);
+
+    return default_value;
+}
+
+static gint
 gst_cuav_clamp_int(gint value, gint min_value, gint max_value)
 {
     if (value < min_value)
@@ -413,7 +437,7 @@ gst_cuav_control_sink_send_visible_light_control(GstCuavControlSink *self,
     gdouble pt_fov_h = 10.0;
     gdouble pt_fov_v = 7.5;
     gint pt_focal_en = 1;
-    gdouble pt_focal = 500.0;
+    gint pt_focal = 500;
     gint pt_focus_en = 1;
     gint pt_focus = 100;
     gint pt_speed_en = 1;
@@ -435,7 +459,7 @@ gst_cuav_control_sink_send_visible_light_control(GstCuavControlSink *self,
     pt_fov_h = gst_cuav_get_double(payload, "pt-fov-h", pt_fov_h);
     pt_fov_v = gst_cuav_get_double(payload, "pt-fov-v", pt_fov_v);
     pt_focal_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "pt-focal-en", pt_focal_en), 0, 4);
-    pt_focal = gst_cuav_get_double(payload, "pt-focal", pt_focal);
+    pt_focal = gst_cuav_get_number_as_int(payload, "pt-focal", pt_focal);
     pt_focus_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "pt-focus-en", pt_focus_en), 0, 4);
     pt_focus = gst_cuav_get_int(payload, "pt-focus", pt_focus);
     pt_speed_en = gst_cuav_clamp_int(gst_cuav_get_int(payload, "pt-speed-en", pt_speed_en), 0, 4);
@@ -465,7 +489,7 @@ gst_cuav_control_sink_send_visible_light_control(GstCuavControlSink *self,
     json_builder_set_member_name(builder, "pt_focal_en");
     json_builder_add_int_value(builder, pt_focal_en);
     json_builder_set_member_name(builder, "pt_focal");
-    json_builder_add_double_value(builder, pt_focal);
+    json_builder_add_int_value(builder, pt_focal);
     json_builder_set_member_name(builder, "pt_focus_en");
     json_builder_add_int_value(builder, pt_focus_en);
     json_builder_set_member_name(builder, "pt_focus");
